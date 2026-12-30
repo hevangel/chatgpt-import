@@ -58,7 +58,8 @@ class AaoCLI:
         return None
 
     def run(self, args, timeout=None, stream=False):
-        """One aao command; returns the parsed JSON of its output."""
+        """One aao command; returns the parsed JSON of its output (None for stream=True or
+        when the command prints plain text, e.g. `web close`)."""
         argv = [*self.command, "--session", self.session, *args]
         if stream:
             done = subprocess.run(argv, cwd=str(self.repo), timeout=timeout or 1500)
@@ -79,7 +80,7 @@ class AaoCLI:
             raise AaoError(f"{' '.join(argv)} failed: {detail}")
         match = _JSON_TAIL.search(out)
         if not match:
-            raise AaoError(f"{' '.join(argv)} printed no JSON: {out[-300:]}")
+            return None     # plain-text command (`web close` prints "closed shared")
         try:
             return json.loads(match.group(1))
         except ValueError as exc:
@@ -89,6 +90,10 @@ class AaoCLI:
         if not isinstance(data, dict) or data.get("ok") is not True:
             raise AaoError(f"{what}: unexpected result: {str(data)[:400]}")
         return data
+
+    def close(self):
+        """Close this skill's tab; closes the browser too when no other tab remains."""
+        self.run(["web", "close", "chatgpt"], timeout=120)
 
     # ---- reads
     def groups(self):
@@ -148,7 +153,3 @@ class AaoCLI:
     def login(self):
         """Open the shared browser and wait for a human to sign in (streams aao's output)."""
         self.run(["web", "login", "chatgpt"], timeout=1500, stream=True)
-
-    def close(self):
-        """Close this skill's tab; closes the browser too when no other tab remains."""
-        self.run(["web", "close", "chatgpt"], timeout=120)

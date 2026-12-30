@@ -21,13 +21,15 @@ from pw import PlaywrightCLI, PlaywrightError
 ORIGIN = "https://chatgpt.com"
 JS_DIR = Path(__file__).resolve().parent / "js"
 
-# browser defaults when the config gives none: aao's own ChatGPT browser
+# browser defaults when the config gives none: aao's own ChatGPT browser. The lock dir is
+# aao's per-login ticket queue (its lock root is ~/.aao/browser-locks, the chatgpt login's
+# queue lives one level down).
 DEFAULT_BROWSER = {
     "session": "aao-web-chatgpt",
     "profile": "~/.aao/browser-profiles/chatgpt",
     "channel": "chrome",
     "headed": True,
-    "lock_dir": "~/.aao/browser-locks",
+    "lock_dir": "~/.aao/browser-locks/chatgpt",
     "tab": "chatgpt-import",
 }
 
@@ -42,6 +44,7 @@ class ChatGPTSessionError(ChatGPTError):
     HINTS = {
         "logged-out": "sign in first: run `chatgpt_import.py login` (or `uv run aao web login chatgpt`) and sign in by hand in the window it opens",
         "cloudflare": "ChatGPT is showing a security check: clear it by hand in the browser window, then run again",
+        "content-timeout": "ChatGPT kept failing to render the conversation (its 'Could not load this ChatGPT conversation' card did not clear); wait a minute and try again, and if it persists open the chat by hand in the browser",
         "unknown": "the page did not settle into a signed-in state; run `chatgpt_import.py probe <chat>` and compare with references/chatgpt-dom.md",
     }
 

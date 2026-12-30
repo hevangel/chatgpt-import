@@ -48,8 +48,17 @@ async (page, cfg) => {
     }
   };
 
-  // Bring a tab to `url` and wait until the account is signed in (or `content` is on screen).
-  // Returns null, or the session state that stopped it.
+  // Bring a tab to `url` and wait until the account is signed in AND `content` is on screen
+  // (the conversation takes several seconds to render; the session alone is ready in ~1 s).
+  // Returns null, or the session state / "content-timeout" that stopped it.
+  const waitContent = async (tab, content, polls) => {
+    for (let i = 0; i < (polls || 30); i++) {
+      await wait(500);
+      if (await tab.locator(content).first().isVisible().catch(() => false)) return true;
+    }
+    return false;
+  };
+
   const ready = async (tab, url, content) => {
     if (!tab.url().startsWith(ORIGIN + "/") && tab.url() !== url) await tab.goto(url || ORIGIN + "/", { waitUntil: "domcontentloaded" });
     let state = "unknown";
@@ -60,7 +69,9 @@ async (page, cfg) => {
       if (state === "logged-out") { if (i >= 3) break; continue; }
       if (content && await tab.locator(content).first().isVisible().catch(() => false)) return null;
     }
-    return state === "ok" ? null : state;
+    if (state !== "ok") return state;
+    if (content) return (await waitContent(tab, content, 30)) ? null : "content-timeout";
+    return null;
   };
 
   const pageState = () => inTab(async tab => {
@@ -189,8 +200,29 @@ async (page, cfg) => {
   };
 
   const openChat = async (tab, id, content) => {
-    const why = await ready(tab, ORIGIN + "/c/" + id, content);
+    const why = await ready(tab, ORIGIN + "/c/" + id, null);
     if (why) throw Object.assign(new Error(why), { state: why });
+    // Be patient: a Deep Research chat can take tens of seconds to render, and reloads
+    // while the load is in flight keep failing (verified 2026-12-30). Wait for the content,
+    // press the "Could not load this ChatGPT conversation" card's Try again whenever it
+    // shows, and only reload once as a last resort.
+    const there = () => tab.locator(content).first().isVisible().catch(() => false);
+    const errCard = () => tab.getByText("Could not load this ChatGPT conversation").first().isVisible().catch(() => false);
+    const pressTryAgain = async () => {
+      if (await errCard()) await tab.getByText("Try again", { exact: true }).first().click({ timeout: 3000 }).catch(() => {});
+    };
+    for (let i = 0; i < 90 && !await there(); i++) {
+      await wait(500);
+      await pressTryAgain();
+    }
+    if (!await there()) {           // last resort: one reload, patient again
+      await tab.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
+      for (let i = 0; i < 60 && !await there(); i++) {
+        await wait(500);
+        await pressTryAgain();
+      }
+    }
+    if (!await there()) throw Object.assign(new Error("content-timeout"), { state: "content-timeout" });
     await wait(800);
   };
 
